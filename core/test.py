@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import copy
+import shutil
 from pytorch_lightning import Trainer
 
 from core.model import Model
@@ -112,7 +113,7 @@ def quantization_test(config, model, trainer, datamodule):
     if 'quantization' in config['misc']:
         quantization_types = config['misc']['quantization'].get('types', None)
         bits_list = config['misc']['quantization'].get('bits', [8])
-        compand = config['misc']['quantization'].get('compand', True)
+        quantizer = config['misc']['quantization'].get('quantizer', "")
 
     orig_model = model
 
@@ -124,9 +125,9 @@ def quantization_test(config, model, trainer, datamodule):
             print(f"Testing quantization type: {quantization_type}")
 
             quantized_parameters, metadata = quantize_parameters(model, method=quantization_type,
-                                                                               bits=bits, block_size=None, seed=0, compand=compand)
+                                                                               bits=bits, block_size=None, seed=0, quantizer=quantizer)
             dequantized_parameters = dequantize_parameters(quantized_parameters, metadata,
-                                                           method=quantization_type, bits=bits, seed=0, compand=compand)
+                                                           method=quantization_type, bits=bits, seed=0, quantizer=quantizer)
 
             # Compute the compression factor by comparing the total bits in the datamodule and the quantized model parameters
             orig_size = datamodule.test.size * datamodule.test.features.element_size() * 8
@@ -134,9 +135,15 @@ def quantization_test(config, model, trainer, datamodule):
             quantized_size = quantized_parameters.numel() * quantized_parameters.element_size() * 8 + metadata_size
             compression_factor = orig_size / quantized_size
             # report the compression factor
+            compand_label = quantizer if quantizer else "no_quantization"
+
+            result_prefix = (
+                f"{quantization_type}_{bits}_{compand_label}_"
+            )
+
             trainer.logger.log_metrics(
                 {
-                    f"{quantization_type}_{bits}_compression_factor":
+                    f"{result_prefix}compression_factor":
                         compression_factor
                 },
                 step=0,
@@ -147,4 +154,4 @@ def quantization_test(config, model, trainer, datamodule):
             torch.nn.utils.vector_to_parameters(dequantized_parameters, model.network.hypernet.parameters())
 
             # test the model again
-            evaluate(config, misc_args, trainer, datamodule, model, test_quantization=False, print_compression=False, prefix=f"{quantization_type}_{bits}_")
+            evaluate(config, misc_args, trainer, datamodule, model, test_quantization=False, print_compression=False, prefix=f"{result_prefix}")
