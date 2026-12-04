@@ -108,12 +108,20 @@ def test(log_dir, config):
 
 
 def quantization_test(config, model, trainer, datamodule):
-    from core.utils.quantization import quantize_parameters, dequantize_parameters
-    misc_args = config['misc']
     if 'quantization' in config['misc']:
         quantization_types = config['misc']['quantization'].get('types', None)
         bits_list = config['misc']['quantization'].get('bits', [8])
         quantizer = config['misc']['quantization'].get('quantizer', "")
+
+    from core.utils.quantization import quantize_parameters, dequantize_parameters
+    misc_args = config['misc']
+    quantization_config = misc_args.get("quantization", {})
+
+    quantization_types = quantization_config.get("types", None)
+    bits_list = quantization_config.get("bits", [8])
+    quantizer = quantization_config.get("quantizer", "uniform")
+    variance_multiplier = quantization_config.get("variance_multiplier", 1.0)
+    repeat = quantization_config.get("repeat", 1)
 
     orig_model = model
 
@@ -125,7 +133,8 @@ def quantization_test(config, model, trainer, datamodule):
             print(f"Testing quantization type: {quantization_type}")
 
             quantized_parameters, metadata = quantize_parameters(model, method=quantization_type,
-                                                                               bits=bits, block_size=None, seed=0, quantizer=quantizer)
+                                                                 bits=bits, block_size=None, seed=0, quantizer=quantizer,
+                                                                 variance_multiplier=variance_multiplier, repeat=repeat)
             dequantized_parameters = dequantize_parameters(quantized_parameters, metadata,
                                                            method=quantization_type, bits=bits, seed=0, quantizer=quantizer)
 
@@ -135,11 +144,13 @@ def quantization_test(config, model, trainer, datamodule):
             quantized_size = quantized_parameters.numel() * quantized_parameters.element_size() * 8 + metadata_size
             compression_factor = orig_size / quantized_size
             # report the compression factor
-            compand_label = quantizer if quantizer else "no_quantization"
+            result_prefix = f"{quantization_type}_{bits}_{quantizer}"
+            if quantizer == "gaussian":
+                result_prefix += f"_var{variance_multiplier:g}"
+            if quantization_type == "fwht":
+                result_prefix += f"_repeat{repeat}"
+            result_prefix += "_"
 
-            result_prefix = (
-                f"{quantization_type}_{bits}_{compand_label}_"
-            )
 
             trainer.logger.log_metrics(
                 {
