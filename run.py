@@ -24,6 +24,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--mode', type=str, default=None, help='train or test.')
     parser.add_argument('--config', type=str, default=None, help='YAML configuration file path relative to ./experiments with or without extension.')
+    parser.add_argument('--quantization_config', type=str, default=None)
 
     args = vars(parser.parse_known_args()[0])
     mode = args['mode']
@@ -66,6 +67,11 @@ def main():
 
     #Look for data CL arguments
     config['data'].update(vars(data_parser.parse_known_args()[0]))
+
+    # Override quantization configuration if provided
+    if args['quantization_config'] is not None:
+        with open(args['quantization_config'], "r") as file:
+            config['misc']['quantization'] = yaml.safe_load(file)
 
     #Train
     if mode == 'train':
